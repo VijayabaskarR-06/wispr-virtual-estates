@@ -63,11 +63,11 @@ interface LiveVoiceCallConsoleProps {
 
 const QUICK_QUESTIONS = [
   "Show me the Chef's Kitchen",
-  "Step out onto the Terrace",
-  "Switch to evening lighting",
-  "What are the monthly HOA & taxes?",
+  "Step onto the Terrace",
+  "Switch to evening light",
+  "Monthly HOA & taxes?",
   "Tour the Malibu villa",
-  "Schedule a Friday sunset viewing",
+  "Book Friday sunset viewing",
 ];
 
 function playCallChime(connect: boolean) {
@@ -116,7 +116,7 @@ export function LiveVoiceCallConsole({
   );
 
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const logEndRef = useRef<HTMLDivElement | null>(null);
+  const logContainerRef = useRef<HTMLDivElement | null>(null);
   const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLenRef = useRef<number>(0);
   const lastTimeRef = useRef<number>(0);
@@ -136,7 +136,9 @@ export function LiveVoiceCallConsole({
   }, [isAiSpeaking]);
 
   useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (logContainerRef.current) {
+      logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
+    }
   }, [transcriptLog.length, interimSpeech]);
 
   useEffect(() => {
@@ -209,7 +211,6 @@ export function LiveVoiceCallConsole({
 
       recognition.onend = () => {
         setIsListening(false);
-        // Seamlessly keep phone line open while call is active
         if (
           isCallLiveRef.current &&
           !isMicMutedRef.current &&
@@ -227,7 +228,6 @@ export function LiveVoiceCallConsole({
     }
   }, [onInterruptAi, onSubmitVoiceTurn, stopBrowserRecognition]);
 
-  // Automatically manage continuous open-mic phone line around advisor speech
   useEffect(() => {
     if (!isCallLive || isMicMuted) {
       stopBrowserRecognition();
@@ -250,7 +250,6 @@ export function LiveVoiceCallConsole({
     stopBrowserRecognition,
   ]);
 
-  // Acoustic waveform animation
   useEffect(() => {
     if (!isCallLive) {
       setWaveBars(Array.from({ length: 20 }, () => 0.16));
@@ -270,7 +269,6 @@ export function LiveVoiceCallConsole({
     return () => clearInterval(interval);
   }, [isCallLive, isAiSpeaking, interimSpeech, messageInput.length]);
 
-  // Silently support OS-level voice dictation bursts without displaying any technical badges
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     const now = performance.now();
@@ -308,12 +306,12 @@ export function LiveVoiceCallConsole({
   )}:${String(callSeconds % 60).padStart(2, "0")}`;
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-white/10 bg-[#0A0D13]/95 backdrop-blur-xl overflow-hidden">
-      {/* Realistic Private Advisor Call Header */}
-      <div className="border-b border-white/10 bg-gradient-to-b from-[#111621] to-[#0A0D13] p-4">
-        <div className="flex items-center justify-between gap-3">
+    <div className="flex h-full flex-col rounded-2xl border border-white/10 bg-[#0A0D13]/95 backdrop-blur-xl">
+      {/* Advisor Call Header */}
+      <div className="rounded-t-2xl border-b border-white/10 bg-gradient-to-b from-[#111621] to-[#0A0D13] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
-            <div className="relative">
+            <div className="relative shrink-0">
               {isCallLive && (isAiSpeaking || isListening) ? (
                 <span className="absolute -inset-1 rounded-full bg-[#D4AF6A]/25 animate-ping" />
               ) : null}
@@ -331,7 +329,7 @@ export function LiveVoiceCallConsole({
             </div>
 
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-[#F5F2EB]">
                   {estate.conciergePersona.name}
                 </h3>
@@ -343,13 +341,12 @@ export function LiveVoiceCallConsole({
                   <span className="text-[11px] text-emerald-400">Online</span>
                 )}
               </div>
-              <p className="text-xs text-white/55">
+              <p className="text-xs text-white/60">
                 {estate.conciergePersona.role} · {estate.conciergePersona.licenseId}
               </p>
             </div>
           </div>
 
-          {/* Realistic Phone Call Controls */}
           {isCallLive ? (
             <div className="flex items-center gap-1.5">
               <button
@@ -413,10 +410,9 @@ export function LiveVoiceCallConsole({
           )}
         </div>
 
-        {/* Subtle Live Voice Audio Line */}
         {isCallLive ? (
-          <div className="mt-3 flex items-center justify-between rounded-xl border border-white/8 bg-black/40 px-3 py-2">
-            <span className="text-[11px] text-white/70">
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-black/40 px-3 py-2">
+            <span className="text-[11px] text-white/75">
               {isProcessingTurn
                 ? `${estate.conciergePersona.name.split(" ")[0]} is checking details...`
                 : isAiSpeaking
@@ -425,7 +421,7 @@ export function LiveVoiceCallConsole({
                 ? "Microphone muted"
                 : "Listening — speak naturally"}
             </span>
-            <div className="flex h-4 items-center gap-[3px]">
+            <div className="flex h-4 shrink-0 items-center gap-[3px]">
               {waveBars.map((level, idx) => (
                 <span
                   key={idx}
@@ -444,17 +440,20 @@ export function LiveVoiceCallConsole({
         ) : null}
       </div>
 
-      {/* Live Tour Conversation Thread */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+      {/* Scrollable Conversation Thread */}
+      <div
+        ref={logContainerRef}
+        className="min-h-[240px] flex-1 overflow-y-auto p-4 space-y-3"
+      >
         {transcriptLog.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-white/8 bg-white/[0.015] p-6 text-center">
+          <div className="flex h-full min-h-[210px] flex-col items-center justify-center rounded-2xl border border-white/8 bg-white/[0.015] p-6 text-center">
             <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#D4AF6A]/15 text-[#D4AF6A]">
               <Phone className="h-5 w-5" />
             </div>
-            <p className="mt-3 font-serif text-lg text-[#F5F2EB]">
+            <p className="mt-3 font-serif text-xl text-[#F5F2EB]">
               Private Guided Voice Tour
             </p>
-            <p className="mt-1 max-w-xs text-xs leading-relaxed text-white/60">
+            <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-white/65">
               Start a live audio call with {estate.conciergePersona.name} to walk through rooms, inspect finishes, adjust lighting, or review ownership costs in real time.
             </p>
           </div>
@@ -466,14 +465,14 @@ export function LiveVoiceCallConsole({
                 entry.role === "buyer" ? "items-end" : "items-start"
               }`}
             >
-              <span className="mb-1 text-[10px] text-white/40">
+              <span className="mb-1 text-[10px] text-white/45">
                 {entry.role === "buyer"
                   ? "You"
                   : estate.conciergePersona.name.split(" ")[0]}{" "}
                 · {entry.timestamp}
               </span>
               <div
-                className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                   entry.role === "buyer"
                     ? "rounded-br-sm bg-[#F5F2EB] text-[#090B10] font-medium"
                     : "rounded-bl-sm border border-white/10 bg-white/[0.04] text-white/90"
@@ -487,18 +486,19 @@ export function LiveVoiceCallConsole({
 
         {interimSpeech ? (
           <div className="flex flex-col items-end">
-            <div className="max-w-[88%] rounded-2xl border border-emerald-400/35 bg-emerald-400/10 px-3.5 py-2 text-xs text-emerald-200">
+            <div className="max-w-[90%] rounded-2xl border border-emerald-400/35 bg-emerald-400/10 px-3.5 py-2 text-xs text-emerald-200">
               {interimSpeech}...
             </div>
           </div>
         ) : null}
-
-        <div ref={logEndRef} />
       </div>
 
-      {/* Quick Conversation Prompts */}
-      <div className="border-t border-white/8 bg-[#080A0F] px-3 py-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      {/* Fully Visible Wrapped Quick Prompts (Zero Clipped Text) */}
+      <div className="border-t border-white/8 bg-[#080A0F] px-3.5 py-3">
+        <p className="mb-2 text-[10px] uppercase tracking-wider text-white/40">
+          Suggested Tour Prompts
+        </p>
+        <div className="flex flex-wrap gap-1.5">
           {QUICK_QUESTIONS.map((q) => (
             <button
               key={q}
@@ -511,7 +511,7 @@ export function LiveVoiceCallConsole({
                 onInterruptAi();
                 onSubmitVoiceTurn(q, "quick-prompt");
               }}
-              className="shrink-0 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] text-white/75 transition hover:border-[#D4AF6A]/60 hover:text-white"
+              className="rounded-full border border-white/12 bg-white/[0.03] px-3 py-1.5 text-[11px] text-white/80 transition hover:border-[#D4AF6A]/65 hover:bg-white/[0.07] hover:text-white"
             >
               {q}
             </button>
@@ -519,7 +519,7 @@ export function LiveVoiceCallConsole({
         </div>
       </div>
 
-      {/* Clean Message / Voice Input Bar */}
+      {/* Message Input Bar */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -533,7 +533,7 @@ export function LiveVoiceCallConsole({
           lastLenRef.current = 0;
           onSubmitVoiceTurn(clean, "wispr-desktop");
         }}
-        className="flex items-center gap-2 border-t border-white/10 bg-[#06080C] p-3"
+        className="flex items-center gap-2 rounded-b-2xl border-t border-white/10 bg-[#06080C] p-3"
       >
         <input
           ref={inputRef}
@@ -543,7 +543,7 @@ export function LiveVoiceCallConsole({
           placeholder={`Ask ${
             estate.conciergePersona.name.split(" ")[0]
           } about rooms, finishes, pricing, or viewings...`}
-          className="h-10 min-w-0 flex-1 rounded-xl border border-white/12 bg-[#0C1018] px-3.5 text-xs text-[#F5F2EB] placeholder:text-white/35 focus:border-[#D4AF6A] focus:outline-none"
+          className="h-10 min-w-0 flex-1 rounded-xl border border-white/12 bg-[#0C1018] px-3.5 text-xs text-[#F5F2EB] placeholder:text-white/40 focus:border-[#D4AF6A] focus:outline-none"
         />
         <button
           type="submit"

@@ -158,6 +158,13 @@ export function VirtualEstateExperience() {
     [isCallLive, speakText]
   );
 
+  const scrollToSection = (sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   const handleSubmitVoiceTurn = useCallback(
     async (transcript: string, source: VoiceTurnSource) => {
       stopAiSpeech();
@@ -227,6 +234,11 @@ export function VirtualEstateExperience() {
 
         if (result.openTab) {
           setSideTab(result.openTab);
+          if (result.openTab === "mortgage") {
+            setTimeout(() => scrollToSection("ownership-calculator"), 150);
+          } else if (result.openTab === "schedule") {
+            setTimeout(() => scrollToSection("private-viewing"), 150);
+          }
         }
 
         if (result.mortgageOverride) {
@@ -274,22 +286,56 @@ export function VirtualEstateExperience() {
   );
 
   return (
-    <div className="min-h-screen bg-[#06070A] text-[#F5F2EB] flex flex-col">
-      {/* Clean Luxury Brokerage Header */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#06070A]/90 backdrop-blur-2xl">
+    <div className="min-h-screen bg-[#06070A] text-[#F5F2EB]">
+      {/* Sticky Luxury Brokerage Navigation */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#06070A]/92 backdrop-blur-2xl">
         <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <span className="font-serif text-2xl font-semibold tracking-[0.14em] text-[#F5F2EB]">
-              AURA
-            </span>
-            <span className="h-4 w-px bg-white/15" />
-            <span className="text-[11px] uppercase tracking-[0.22em] text-white/55">
-              International Realty
-            </span>
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
+              <span className="font-serif text-2xl font-semibold tracking-[0.14em] text-[#F5F2EB]">
+                AURA
+              </span>
+              <span className="h-4 w-px bg-white/15" />
+              <span className="text-[11px] uppercase tracking-[0.22em] text-white/55">
+                International Realty
+              </span>
+            </div>
+
+            {/* Section Jump Links */}
+            <nav className="hidden 2xl:flex items-center gap-4 border-l border-white/10 pl-4 text-xs text-white/65">
+              <button
+                type="button"
+                onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                className="hover:text-white transition"
+              >
+                360° Tour
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection("residence-overview")}
+                className="hover:text-white transition"
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection("ownership-calculator")}
+                className="hover:text-white transition"
+              >
+                Ownership
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection("private-viewing")}
+                className="hover:text-white transition"
+              >
+                Private Viewing
+              </button>
+            </nav>
           </div>
 
-          {/* Residence Switcher with Thumbnail Previews */}
-          <div className="flex items-center gap-1.5 overflow-x-auto rounded-full border border-white/10 bg-[#0B0E15] p-1 no-scrollbar">
+          {/* Residence Switcher — Wraps cleanly on smaller screens */}
+          <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/10 bg-[#0B0E15] p-1">
             {LUXURY_ESTATES.map((item) => {
               const selected = item.id === estate.id;
               return (
@@ -297,7 +343,7 @@ export function VirtualEstateExperience() {
                   key={item.id}
                   type="button"
                   onClick={() => handleSwitchEstate(item.id)}
-                  className={`flex items-center gap-2.5 rounded-full pr-3.5 pl-1.5 py-1 text-xs font-medium transition whitespace-nowrap ${
+                  className={`flex items-center gap-2 rounded-xl pr-3 pl-1.5 py-1 text-xs font-medium transition ${
                     selected
                       ? "bg-[#F5F2EB] text-[#07090E] font-semibold shadow"
                       : "text-white/75 hover:text-white"
@@ -306,12 +352,12 @@ export function VirtualEstateExperience() {
                   <img
                     src={item.rooms[0].imageUrl}
                     alt={item.name}
-                    className="h-6 w-6 rounded-full object-cover"
+                    className="h-6 w-6 rounded-lg object-cover"
                   />
                   <span>{item.name}</span>
                   <span
                     className={`font-mono text-[10px] ${
-                      selected ? "text-[#07090E]/70" : "text-[#D4AF6A]"
+                      selected ? "text-[#07090E]/75" : "text-[#D4AF6A]"
                     }`}
                   >
                     {item.priceFormatted}
@@ -321,7 +367,7 @@ export function VirtualEstateExperience() {
             })}
           </div>
 
-          {/* Direct Advisor Phone Status */}
+          {/* Advisor Status & Quick Jump */}
           <div className="hidden xl:flex items-center gap-3">
             <span className="font-mono text-xs text-white/55">
               {estate.conciergePersona.phoneDisplay}
@@ -345,32 +391,33 @@ export function VirtualEstateExperience() {
         </div>
       </header>
 
-      {/* Main Tour Layout */}
-      <main className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col gap-4 p-4 sm:px-6 lg:grid lg:grid-cols-12 lg:gap-4">
-        <section className="h-[520px] sm:h-[620px] lg:col-span-8 lg:h-[calc(100vh-5.5rem)]">
-          <SpatialViewport
-            estate={estate}
-            activeRoom={activeRoom}
-            activeHotspot={activeHotspot}
-            lightingMood={lightingMood}
-            isCallLive={isCallLive}
-            isAiSpeaking={isAiSpeaking}
-            liveCaption={liveCaption}
-            onSelectRoom={(roomId) => setActiveRoomId(roomId)}
-            onSelectHotspot={(spot) => setActiveHotspot(spot)}
-            onChangeLighting={(mood) => setLightingMood(mood)}
-            onAskAboutHotspot={(spot) => {
-              if (!isCallLive) handleStartCall();
-              void handleSubmitVoiceTurn(
-                `Tell me more about the ${spot.label}.`,
-                "quick-prompt"
-              );
-            }}
-          />
-        </section>
+      {/* Fully Scrollable Page Body */}
+      <main className="mx-auto max-w-[1680px] space-y-8 px-4 py-5 sm:px-6 sm:py-6 pb-16">
+        {/* Top Hero Stage: 360° Residence Viewport + Full-Height Live Voice Advisor */}
+        <div className="grid gap-5 lg:grid-cols-12 lg:items-stretch">
+          <div className="h-[520px] sm:h-[620px] lg:col-span-8 lg:h-[690px]">
+            <SpatialViewport
+              estate={estate}
+              activeRoom={activeRoom}
+              activeHotspot={activeHotspot}
+              lightingMood={lightingMood}
+              isCallLive={isCallLive}
+              isAiSpeaking={isAiSpeaking}
+              liveCaption={liveCaption}
+              onSelectRoom={(roomId) => setActiveRoomId(roomId)}
+              onSelectHotspot={(spot) => setActiveHotspot(spot)}
+              onChangeLighting={(mood) => setLightingMood(mood)}
+              onAskAboutHotspot={(spot) => {
+                if (!isCallLive) handleStartCall();
+                void handleSubmitVoiceTurn(
+                  `Tell me more about the ${spot.label}.`,
+                  "quick-prompt"
+                );
+              }}
+            />
+          </div>
 
-        <section className="grid gap-4 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1 lg:grid-rows-[1.15fr_0.85fr] lg:h-[calc(100vh-5.5rem)]">
-          <div className="min-h-[400px] lg:min-h-0">
+          <div className="lg:col-span-4 lg:h-[690px]">
             <LiveVoiceCallConsole
               estate={estate}
               isCallLive={isCallLive}
@@ -388,32 +435,40 @@ export function VirtualEstateExperience() {
               onSubmitVoiceTurn={(txt, src) => void handleSubmitVoiceTurn(txt, src)}
             />
           </div>
+        </div>
 
-          <div className="min-h-[340px] lg:min-h-0">
-            <EstateInsightsPanel
-              estate={estate}
-              activeTab={sideTab}
-              onTabChange={setSideTab}
-              downPaymentPct={downPaymentPct}
-              interestRate={interestRate}
-              onChangeDownPayment={setDownPaymentPct}
-              onChangeInterestRate={setInterestRate}
-              confirmedBooking={confirmedBooking}
-              onBookViewing={(booking) => {
-                setConfirmedBooking(booking);
-                if (isCallLive) {
-                  speakText(
-                    `Wonderful — I've scheduled your ${booking.tourType.replace(
-                      /-/g,
-                      " "
-                    )} at ${estate.name} for ${booking.day} at ${booking.time}.`
-                  );
-                }
-              }}
-            />
-          </div>
-        </section>
+        {/* Full Unclipped Scrollable Residence Overview, Ownership & Private Viewing Sections */}
+        <EstateInsightsPanel
+          estate={estate}
+          activeRoom={activeRoom}
+          activeTab={sideTab}
+          onSelectRoom={(roomId) => setActiveRoomId(roomId)}
+          downPaymentPct={downPaymentPct}
+          interestRate={interestRate}
+          onChangeDownPayment={setDownPaymentPct}
+          onChangeInterestRate={setInterestRate}
+          confirmedBooking={confirmedBooking}
+          onBookViewing={(booking) => {
+            setConfirmedBooking(booking);
+            if (isCallLive) {
+              speakText(
+                `Wonderful — I've scheduled your ${booking.tourType.replace(
+                  /-/g,
+                  " "
+                )} at ${estate.name} for ${booking.day} at ${booking.time}.`
+              );
+            }
+          }}
+        />
       </main>
+
+      {/* Clean Brokerage Footer */}
+      <footer className="border-t border-white/10 bg-[#050609] px-6 py-6">
+        <div className="mx-auto flex max-w-[1680px] flex-col items-center justify-between gap-3 text-xs text-white/45 sm:flex-row">
+          <span>© Aura International Realty · Private Client Advisory</span>
+          <span>New York · Malibu · Kyoto</span>
+        </div>
+      </footer>
     </div>
   );
 }
