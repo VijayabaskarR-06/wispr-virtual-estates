@@ -8,12 +8,12 @@ import {
   CalendarCheck2,
   Check,
   Copy,
-  Eye,
   MapPin,
   ShieldCheck,
   TrendingUp,
 } from "lucide-react";
 import type { EstateRoom, LuxuryEstate } from "@/data/estates";
+import { ScrollReveal, SpotlightCard } from "@/components/MotionPrimitives";
 
 export type SidePanelTab = "specs" | "mortgage" | "schedule";
 
@@ -40,9 +40,7 @@ interface EstateInsightsPanelProps {
 
 export function EstateInsightsPanel({
   estate,
-  activeRoom,
   activeTab,
-  onSelectRoom,
   downPaymentPct,
   interestRate,
   onChangeDownPayment,
@@ -73,14 +71,32 @@ export function EstateInsightsPanel({
     const monthlyTax = Math.round(estate.propertyTaxAnnual / 12);
     const totalMonthly = monthlyPI + estate.hoaMonthly + monthlyTax;
 
+    const appreciationNum = parseFloat(estate.appreciation5Yr.replace(/[^0-9.]/g, "")) || 30;
+    const projected5YrGain = Math.round((estate.price * appreciationNum) / 100);
+
+    const piShare = Math.round((monthlyPI / totalMonthly) * 100);
+    const hoaShare = Math.round((estate.hoaMonthly / totalMonthly) * 100);
+    const taxShare = Math.max(4, 100 - piShare - hoaShare);
+
     return {
       downPayment,
       loanPrincipal,
       monthlyPI,
       monthlyTax,
       totalMonthly,
+      projected5YrGain,
+      piShare,
+      hoaShare,
+      taxShare,
     };
-  }, [estate.price, estate.propertyTaxAnnual, estate.hoaMonthly, downPaymentPct, interestRate]);
+  }, [
+    estate.price,
+    estate.propertyTaxAnnual,
+    estate.hoaMonthly,
+    estate.appreciation5Yr,
+    downPaymentPct,
+    interestRate,
+  ]);
 
   const copyPassDetails = () => {
     const active = confirmedBooking ?? {
@@ -89,398 +105,427 @@ export function EstateInsightsPanel({
       tourType: selectedTourType,
     };
     void navigator.clipboard.writeText(
-      `AURA ESTATES — PRIVATE VIEWING CONFIRMATION\nResidence: ${estate.name} (${estate.location})\nAppointment: ${active.day} · ${active.time}\nArrangement: ${active.tourType}\nAdvisor: ${estate.conciergePersona.name} (${estate.conciergePersona.phoneDisplay})`
+      `AURA ESTATES — PRIVATE VIEWING INVITATION\nResidence: ${estate.name} (${estate.location})\nAppointment: ${active.day} · ${active.time}\nArrangement: ${active.tourType}\nAdvisor: ${estate.conciergePersona.name} (${estate.conciergePersona.phoneDisplay})`
     );
     setCopiedPass(true);
     setTimeout(() => setCopiedPass(false), 2000);
   };
 
   return (
-    <div className="space-y-8">
-      {/* Section 1: Full Residence Overview & Architectural Dossier */}
-      <section
-        id="residence-overview"
-        className={`rounded-3xl border bg-[#0A0D13]/95 p-6 sm:p-8 transition ${
-          activeTab === "specs"
-            ? "border-[#D4AF6A]/35"
-            : "border-white/10"
-        }`}
-      >
-        <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 md:flex-row md:items-end">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5 text-xs uppercase tracking-[0.2em] text-[#D4AF6A]">
-              <Building2 className="h-4 w-4" />
-              <span>{estate.neighborhood}</span>
-              <span className="text-white/25">·</span>
-              <span className="font-mono text-white/60">{estate.mlsId}</span>
+    <div className="mx-auto max-w-[1680px] space-y-24 px-5 py-20 sm:px-10 lg:py-28">
+      {/* Chapter 04: Architectural Dossier Spotlight Bento */}
+      <section id="residence-overview">
+        <ScrollReveal>
+          <div className="flex flex-col justify-between gap-6 border-b border-white/10 pb-8 lg:flex-row lg:items-end">
+            <div>
+              <span className="font-mono text-xs uppercase tracking-[0.26em] text-[#D4AF6A]">
+                04 / Architectural Dossier · {estate.neighborhood}
+              </span>
+              <h2 className="mt-3 font-serif text-4xl sm:text-5xl lg:text-6xl font-normal text-[#F5F2EB]">
+                {estate.name}
+              </h2>
+              <p className="mt-2 flex items-center gap-2 text-sm text-white/65">
+                <MapPin className="h-4 w-4 text-[#D4AF6A]" />
+                {estate.location}
+              </p>
             </div>
-            <h2 className="mt-2 font-serif text-3xl sm:text-4xl font-medium text-[#F5F2EB]">
-              {estate.name}
-            </h2>
-            <p className="mt-1 flex items-center gap-1.5 text-sm text-white/65">
-              <MapPin className="h-4 w-4 shrink-0 text-[#D4AF6A]" />
-              {estate.location}
-            </p>
-          </div>
 
-          <div className="md:text-right">
-            <span className="text-xs uppercase tracking-wider text-white/45">
-              Offering Price
-            </span>
-            <p className="font-serif text-3xl sm:text-4xl font-semibold text-[#F5F2EB]">
-              {estate.priceFormatted}
-            </p>
-            <span className="font-mono text-xs text-[#D4AF6A]">
-              ${estate.pricePerSqFt.toLocaleString()} / sq ft · {estate.energyRating}
-            </span>
+            <div className="lg:text-right">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-white/45">
+                Private Offering
+              </span>
+              <p className="font-serif text-4xl sm:text-5xl text-[#F5F2EB]">
+                {estate.priceFormatted}
+              </p>
+              <span className="font-mono text-xs text-[#D4AF6A]">
+                ${estate.pricePerSqFt.toLocaleString()} / SQ FT · {estate.mlsId}
+              </span>
+            </div>
           </div>
+        </ScrollReveal>
+
+        {/* 4 Spotlight Metric Cards */}
+        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <ScrollReveal delayMs={0}>
+            <SpotlightCard className="h-full rounded-3xl border border-white/10 bg-[#0A0D14] p-6">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-white/45">
+                Interior Volume
+              </span>
+              <p className="mt-3 font-serif text-4xl text-[#F5F2EB]">
+                {estate.sqft.toLocaleString()}{" "}
+                <span className="text-lg text-white/50">sq ft</span>
+              </p>
+              <p className="mt-2 text-xs text-[#D4AF6A]">
+                {estate.energyRating}
+              </p>
+            </SpotlightCard>
+          </ScrollReveal>
+
+          <ScrollReveal delayMs={80}>
+            <SpotlightCard className="h-full rounded-3xl border border-white/10 bg-[#0A0D14] p-6">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-white/45">
+                Residence Layout
+              </span>
+              <p className="mt-3 font-serif text-4xl text-[#F5F2EB]">
+                {estate.bedrooms} BD{" "}
+                <span className="text-white/30">/</span> {estate.bathrooms} BA
+              </p>
+              <p className="mt-2 text-xs text-white/60">
+                Completed {estate.yearBuilt} · Turnkey Delivery
+              </p>
+            </SpotlightCard>
+          </ScrollReveal>
+
+          <ScrollReveal delayMs={160}>
+            <SpotlightCard className="h-full rounded-3xl border border-white/10 bg-[#0A0D14] p-6">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-white/45">
+                5-Year Enclave Performance
+              </span>
+              <p className="mt-3 flex items-center gap-2 font-serif text-4xl text-emerald-400">
+                <TrendingUp className="h-6 w-6" />
+                {estate.appreciation5Yr}
+              </p>
+              <p className="mt-2 text-xs text-white/60">
+                Estimated Cap Yield {estate.estimatedCapRate}
+              </p>
+            </SpotlightCard>
+          </ScrollReveal>
+
+          <ScrollReveal delayMs={240}>
+            <SpotlightCard className="h-full rounded-3xl border border-white/10 bg-[#0A0D14] p-6">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-white/45">
+                5-Yr Projected Value Gain
+              </span>
+              <p className="mt-3 font-serif text-4xl text-[#D4AF6A]">
+                +${(financials.projected5YrGain / 1000000).toFixed(2)}M
+              </p>
+              <p className="mt-2 text-xs text-white/60">
+                Walk &amp; Lifestyle Index {estate.walkScore}/100
+              </p>
+            </SpotlightCard>
+          </ScrollReveal>
         </div>
 
-        {/* 4 Key Metrics Grid */}
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
-            <span className="text-xs text-white/50">Interior Living Area</span>
-            <p className="mt-1 font-mono text-xl font-semibold text-[#F5F2EB]">
-              {estate.sqft.toLocaleString()} sq ft
-            </p>
-            <span className="text-xs text-[#D4AF6A]">
-              {estate.rooms.length} Interactive Tour Zones
-            </span>
-          </div>
+        {/* Architectural Pedigree Bento */}
+        <ScrollReveal delayMs={120} className="mt-6">
+          <SpotlightCard className="rounded-3xl border border-white/10 bg-gradient-to-br from-[#0C1018] to-[#07090E] p-7 sm:p-10">
+            <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+              <div className="lg:col-span-5">
+                <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.22em] text-[#D4AF6A]">
+                  <Award className="h-4 w-4" />
+                  Architectural Pedigree
+                </div>
+                <h3 className="mt-2 font-serif text-3xl text-[#F5F2EB]">
+                  {estate.architect}
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-white/70">
+                  {estate.tagline}. Conceived for collectors seeking museum-grade structural engineering, acoustic serenity, and effortless indoor-outdoor living.
+                </p>
+              </div>
 
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
-            <span className="text-xs text-white/50">Configuration</span>
-            <p className="mt-1 font-mono text-xl font-semibold text-[#F5F2EB]">
-              {estate.bedrooms} Bedrooms · {estate.bathrooms} Baths
-            </p>
-            <span className="text-xs text-white/55">
-              Completed {estate.yearBuilt}
-            </span>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
-            <span className="text-xs text-white/50">5-Year Appreciation</span>
-            <p className="mt-1 flex items-center gap-1.5 font-mono text-xl font-semibold text-emerald-400">
-              <TrendingUp className="h-4 w-4" />
-              {estate.appreciation5Yr}
-            </p>
-            <span className="text-xs text-white/55">
-              Projected Yield {estate.estimatedCapRate}
-            </span>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
-            <span className="text-xs text-white/50">Monthly Common / HOA</span>
-            <p className="mt-1 font-mono text-xl font-semibold text-[#F5F2EB]">
-              ${estate.hoaMonthly.toLocaleString()} / mo
-            </p>
-            <span className="text-xs text-white/55">
-              Walk Score {estate.walkScore}/100
-            </span>
-          </div>
-        </div>
-
-        {/* Architectural Highlights & Room Gallery */}
-        <div className="mt-6 grid gap-6 lg:grid-cols-12">
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 lg:col-span-6">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#D4AF6A]">
-              <Award className="h-4 w-4" />
-              Architecture by {estate.architect}
-            </div>
-            <p className="mt-2 text-sm leading-relaxed text-white/75">
-              {estate.tagline}. {activeRoom.aiNarration}
-            </p>
-            <ul className="mt-4 space-y-2.5 border-t border-white/10 pt-4">
-              {estate.highlights.map((item) => (
-                <li
-                  key={item}
-                  className="flex items-start gap-2.5 text-sm leading-relaxed text-white/80"
-                >
-                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#D4AF6A]" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Clickable Room-by-Room Cards */}
-          <div className="space-y-3 lg:col-span-6">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-white/55">
-              Residence Spaces — Select to View in 360°
-            </h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {estate.rooms.map((rm) => {
-                const isSelected = rm.id === activeRoom.id;
-                return (
-                  <button
-                    key={rm.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectRoom(rm.id);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
-                    className={`group overflow-hidden rounded-2xl border text-left transition ${
-                      isSelected
-                        ? "border-[#D4AF6A] bg-[#D4AF6A]/10"
-                        : "border-white/10 bg-white/[0.02] hover:border-white/30"
-                    }`}
+              <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
+                {estate.highlights.map((item, idx) => (
+                  <div
+                    key={item}
+                    className="rounded-2xl border border-white/8 bg-white/[0.02] p-4"
                   >
-                    <div className="relative h-32 w-full overflow-hidden">
-                      <img
-                        src={rm.imageUrl}
-                        alt={rm.name}
-                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                      />
-                      <span className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[10px] text-white backdrop-blur-md">
-                        <Eye className="h-3 w-3 text-[#D4AF6A]" />
-                        {rm.dimensions}
-                      </span>
-                    </div>
-                    <div className="p-3.5">
-                      <p className="font-serif text-lg font-medium text-[#F5F2EB]">
-                        {rm.name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-white/60">
-                        {rm.subtitle}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
+                    <span className="font-mono text-[10px] text-[#D4AF6A]">
+                      0{idx + 1}
+                    </span>
+                    <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-white/80">
+                      {item}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        </div>
+          </SpotlightCard>
+        </ScrollReveal>
       </section>
 
-      {/* Section 2: Side-by-Side Ownership Calculator & Private Viewing Scheduler */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Monthly Ownership Calculator */}
-        <section
-          id="ownership-calculator"
-          className={`rounded-3xl border bg-[#0A0D13]/95 p-6 sm:p-8 transition ${
-            activeTab === "mortgage"
-              ? "border-[#D4AF6A]/55 shadow-[0_0_40px_rgba(212,175,106,0.12)]"
-              : "border-white/10"
-          }`}
-        >
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF6A]">
-            <Calculator className="h-4 w-4" />
-            Monthly Ownership &amp; Financing
-          </div>
+      {/* Chapter 05: Private Wealth Ownership Atelier & VIP Showing Pass */}
+      <section className="grid gap-8 lg:grid-cols-12">
+        {/* Ownership Atelier (7 Cols) */}
+        <ScrollReveal direction="left" className="lg:col-span-7">
+          <div
+            id="ownership-calculator"
+            className={`h-full rounded-3xl border bg-[#0A0D14] p-7 sm:p-10 transition ${
+              activeTab === "mortgage"
+                ? "border-[#D4AF6A]/65 shadow-[0_0_55px_rgba(212,175,106,0.14)]"
+                : "border-white/10"
+            }`}
+          >
+            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.24em] text-[#D4AF6A]">
+              <Calculator className="h-4 w-4" />
+              05 / Private Wealth Ownership Model
+            </div>
 
-          <div className="mt-4 rounded-2xl border border-white/12 bg-white/[0.03] p-5">
-            <span className="text-xs text-white/55">
-              Estimated Total Monthly Carrying Cost
-            </span>
-            <p className="mt-1 font-mono text-3xl sm:text-4xl font-semibold text-[#F5F2EB]">
-              ${financials.totalMonthly.toLocaleString()}
-              <span className="text-sm font-normal text-white/50"> / month</span>
-            </p>
-          </div>
-
-          <div className="mt-5 space-y-4 rounded-2xl border border-white/10 bg-white/[0.02] p-5">
-            <div>
-              <div className="flex justify-between text-sm">
-                <span className="text-white/75">
-                  Down Payment ({downPaymentPct}%)
+            <div className="mt-5 flex flex-wrap items-baseline justify-between gap-4">
+              <div>
+                <span className="text-xs text-white/50">
+                  Estimated Monthly Carrying Cost
                 </span>
-                <span className="font-mono font-medium text-[#D4AF6A]">
+                <p className="mt-1 font-serif text-4xl sm:text-5xl text-[#F5F2EB]">
+                  ${financials.totalMonthly.toLocaleString()}
+                  <span className="font-sans text-sm text-white/45"> / month</span>
+                </p>
+              </div>
+              <div className="text-right font-mono text-xs text-white/60">
+                <span>Down Equity: </span>
+                <strong className="text-[#D4AF6A]">
                   ${financials.downPayment.toLocaleString()}
+                </strong>
+              </div>
+            </div>
+
+            {/* Visual Stacked Monthly Allocation Bar */}
+            <div className="mt-6">
+              <div className="flex h-3 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  style={{ width: `${financials.piShare}%` }}
+                  className="bg-[#D4AF6A] transition-all duration-500"
+                  title="Principal & Interest"
+                />
+                <div
+                  style={{ width: `${financials.hoaShare}%` }}
+                  className="bg-emerald-400 transition-all duration-500"
+                  title="Common Charges / HOA"
+                />
+                <div
+                  style={{ width: `${financials.taxShare}%` }}
+                  className="bg-[#F5F2EB]/60 transition-all duration-500"
+                  title="Real Estate Taxes"
+                />
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-white/65">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#D4AF6A]" />
+                  Principal &amp; Interest ({financials.piShare}%)
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  Common / HOA ({financials.hoaShare}%)
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#F5F2EB]/60" />
+                  Property Taxes ({financials.taxShare}%)
                 </span>
               </div>
-              <input
-                type="range"
-                min={10}
-                max={80}
-                step={5}
-                value={downPaymentPct}
-                onChange={(e) => onChangeDownPayment(Number(e.target.value))}
-                className="mt-2 w-full accent-[#D4AF6A]"
-              />
             </div>
 
-            <div>
-              <div className="flex justify-between text-sm">
-                <span className="text-white/75">Private Banking Jumbo Rate</span>
-                <span className="font-mono font-medium text-[#D4AF6A]">
-                  {interestRate.toFixed(2)}% APR
-                </span>
+            {/* Interactive Sliders */}
+            <div className="mt-7 grid gap-5 sm:grid-cols-2">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+                <div className="flex justify-between text-xs">
+                  <span className="text-white/75">
+                    Down Payment ({downPaymentPct}%)
+                  </span>
+                  <span className="font-mono text-[#D4AF6A]">
+                    ${financials.downPayment.toLocaleString()}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={80}
+                  step={5}
+                  value={downPaymentPct}
+                  onChange={(e) => onChangeDownPayment(Number(e.target.value))}
+                  className="mt-3 w-full accent-[#D4AF6A]"
+                />
               </div>
-              <input
-                type="range"
-                min={3.5}
-                max={8.5}
-                step={0.15}
-                value={interestRate}
-                onChange={(e) => onChangeInterestRate(Number(e.target.value))}
-                className="mt-2 w-full accent-[#D4AF6A]"
-              />
+
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+                <div className="flex justify-between text-xs">
+                  <span className="text-white/75">Private Banking Rate</span>
+                  <span className="font-mono text-[#D4AF6A]">
+                    {interestRate.toFixed(2)}% APR
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={3.5}
+                  max={8.5}
+                  step={0.15}
+                  value={interestRate}
+                  onChange={(e) => onChangeInterestRate(Number(e.target.value))}
+                  className="mt-3 w-full accent-[#D4AF6A]"
+                />
+              </div>
+            </div>
+
+            <div className="mt-6 space-y-3 rounded-2xl border border-white/10 bg-black/35 p-5 font-mono text-xs sm:text-sm">
+              <div className="flex justify-between text-white/80">
+                <span>Principal &amp; Interest (30-Year Jumbo)</span>
+                <span>${financials.monthlyPI.toLocaleString()} / mo</span>
+              </div>
+              <div className="flex justify-between text-white/80">
+                <span>White-Glove Common Charges / HOA</span>
+                <span>${estate.hoaMonthly.toLocaleString()} / mo</span>
+              </div>
+              <div className="flex justify-between text-white/80">
+                <span>Annualized Real Estate Taxes</span>
+                <span>${financials.monthlyTax.toLocaleString()} / mo</span>
+              </div>
+              <div className="flex justify-between border-t border-white/10 pt-3 text-[#D4AF6A]">
+                <span>Financed Facility Principal</span>
+                <span>${financials.loanPrincipal.toLocaleString()}</span>
+              </div>
             </div>
           </div>
+        </ScrollReveal>
 
-          <div className="mt-5 space-y-3 rounded-2xl border border-white/10 bg-white/[0.02] p-5 font-mono text-sm">
-            <div className="flex justify-between text-white/80">
-              <span>Principal &amp; Interest (30-Year Fixed)</span>
-              <span>${financials.monthlyPI.toLocaleString()} / mo</span>
+        {/* Embossed Titanium VIP Showing Invitation (5 Cols) */}
+        <ScrollReveal direction="right" delayMs={100} className="lg:col-span-5">
+          <div
+            id="private-viewing"
+            className={`h-full rounded-3xl border bg-[#0A0D14] p-7 sm:p-10 transition ${
+              activeTab === "schedule"
+                ? "border-[#D4AF6A]/65 shadow-[0_0_55px_rgba(212,175,106,0.14)]"
+                : "border-white/10"
+            }`}
+          >
+            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.24em] text-[#D4AF6A]">
+              <CalendarCheck2 className="h-4 w-4" />
+              Private Client Showing
             </div>
-            <div className="flex justify-between text-white/80">
-              <span>Common Charges / Concierge HOA</span>
-              <span>${estate.hoaMonthly.toLocaleString()} / mo</span>
-            </div>
-            <div className="flex justify-between text-white/80">
-              <span>Estimated Property Taxes</span>
-              <span>${financials.monthlyTax.toLocaleString()} / mo</span>
-            </div>
-            <div className="flex justify-between border-t border-white/10 pt-3 text-[#D4AF6A]">
-              <span>Financed Loan Principal</span>
-              <span>${financials.loanPrincipal.toLocaleString()}</span>
+            <h3 className="mt-2 font-serif text-3xl text-[#F5F2EB]">
+              Reserve In-Person Access
+            </h3>
+            <p className="mt-2 text-sm text-white/65">
+              Hosted privately by{" "}
+              <span className="text-[#F5F2EB]">{estate.conciergePersona.name}</span> (
+              {estate.conciergePersona.phoneDisplay}).
+            </p>
+
+            {confirmedBooking ? (
+              <div className="vip-shimmer mt-5 rounded-2xl bg-gradient-to-r from-[#D4AF6A]/60 via-emerald-400/50 to-[#D4AF6A]/60 p-[1px]">
+                <div className="rounded-2xl bg-[#070A10] p-5">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-emerald-400">
+                      <ShieldCheck className="h-4 w-4" />
+                      VIP Access Pass Issued
+                    </span>
+                    <button
+                      type="button"
+                      onClick={copyPassDetails}
+                      className="flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-xs text-white/85 hover:bg-white/10"
+                    >
+                      {copiedPass ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" /> Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <h4 className="mt-2 font-serif text-2xl text-[#F5F2EB]">
+                    {estate.name}
+                  </h4>
+                  <p className="mt-0.5 font-mono text-xs text-[#D4AF6A]">
+                    {confirmedBooking.day} · {confirmedBooking.time}
+                  </p>
+                  <p className="mt-1 text-xs capitalize text-white/65">
+                    {confirmedBooking.tourType.replace(/-/g, " ")}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="mt-6 space-y-4">
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-widest text-white/45">
+                  Preferred Day
+                </label>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {["Tomorrow", "This Friday", "This Saturday"].map((day) => (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => setSelectedDay(day)}
+                      className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition ${
+                        selectedDay === day
+                          ? "border-[#D4AF6A] bg-[#D4AF6A]/20 text-[#F5F2EB]"
+                          : "border-white/10 bg-white/[0.02] text-white/70 hover:text-white"
+                      }`}
+                    >
+                      {day}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-widest text-white/45">
+                  Arrival Protocol
+                </label>
+                <div className="mt-2 grid grid-cols-1 gap-2">
+                  {(
+                    [
+                      ["private-in-person", "Private Chauffeur & Key-Locked Showing"],
+                      ["helicopter-arrival", "Private Helipad & Sunset Champagne Tour"],
+                      ["architect-led", "Principal Architect Guided Walkthrough"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setSelectedTourType(id)}
+                      className={`rounded-xl border px-4 py-2.5 text-left text-xs sm:text-sm transition ${
+                        selectedTourType === id
+                          ? "border-[#D4AF6A] bg-[#D4AF6A]/20 text-[#F5F2EB]"
+                          : "border-white/10 bg-white/[0.02] text-white/70 hover:text-white"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase tracking-widest text-white/45">
+                  Lighting Window
+                </label>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {["10:30 AM Daylight", "4:30 PM Golden Hour"].map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      onClick={() => setSelectedTime(slot)}
+                      className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition ${
+                        selectedTime === slot
+                          ? "border-[#D4AF6A] bg-[#D4AF6A]/20 text-[#F5F2EB]"
+                          : "border-white/10 bg-white/[0.02] text-white/70 hover:text-white"
+                      }`}
+                    >
+                      {slot}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onBookViewing({
+                    day: selectedDay,
+                    time: selectedTime,
+                    tourType: selectedTourType,
+                  })
+                }
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-[#F5F2EB] py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#050608] transition hover:bg-[#D4AF6A]"
+              >
+                <Building2 className="h-4 w-4" />
+                Issue VIP Viewing Invitation
+              </button>
             </div>
           </div>
-        </section>
-
-        {/* Private Viewing Scheduler */}
-        <section
-          id="private-viewing"
-          className={`rounded-3xl border bg-[#0A0D13]/95 p-6 sm:p-8 transition ${
-            activeTab === "schedule"
-              ? "border-[#D4AF6A]/55 shadow-[0_0_40px_rgba(212,175,106,0.12)]"
-              : "border-white/10"
-          }`}
-        >
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#D4AF6A]">
-            <CalendarCheck2 className="h-4 w-4" />
-            Arrange a Private Showing
-          </div>
-          <p className="mt-2 text-sm text-white/65">
-            Schedule an in-person architectural walkthrough or private sunset reception with{" "}
-            <strong className="text-[#F5F2EB]">{estate.conciergePersona.name}</strong> (
-            {estate.conciergePersona.phoneDisplay}).
-          </p>
-
-          {confirmedBooking ? (
-            <div className="mt-5 rounded-2xl border border-emerald-500/40 bg-emerald-500/[0.08] p-5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-400">
-                  <ShieldCheck className="h-4 w-4" />
-                  Appointment Confirmed
-                </span>
-                <button
-                  type="button"
-                  onClick={copyPassDetails}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1 text-xs text-white/85 hover:bg-white/10"
-                >
-                  {copiedPass ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" /> Copy Details
-                    </>
-                  )}
-                </button>
-              </div>
-              <h4 className="mt-2 font-serif text-xl text-[#F5F2EB]">
-                {estate.name}
-              </h4>
-              <p className="mt-0.5 text-sm text-[#D4AF6A]">
-                {confirmedBooking.day} · {confirmedBooking.time}
-              </p>
-              <p className="mt-1 text-xs capitalize text-white/70">
-                Arrangement: {confirmedBooking.tourType.replace(/-/g, " ")}
-              </p>
-            </div>
-          ) : null}
-
-          <div className="mt-5 space-y-4">
-            <div>
-              <label className="block text-xs uppercase tracking-wider text-white/50">
-                Select Day
-              </label>
-              <div className="mt-2 grid grid-cols-3 gap-2">
-                {["Tomorrow", "This Friday", "This Saturday"].map((day) => (
-                  <button
-                    key={day}
-                    type="button"
-                    onClick={() => setSelectedDay(day)}
-                    className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition ${
-                      selectedDay === day
-                        ? "border-[#D4AF6A] bg-[#D4AF6A]/20 text-[#F5F2EB]"
-                        : "border-white/10 bg-white/[0.02] text-white/70 hover:text-white"
-                    }`}
-                  >
-                    {day}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs uppercase tracking-wider text-white/50">
-                Showing Arrangement
-              </label>
-              <div className="mt-2 grid grid-cols-1 gap-2">
-                {(
-                  [
-                    ["private-in-person", "Private Chauffeur & In-Person Showing"],
-                    ["helicopter-arrival", "Private Helipad & Sunset Reception"],
-                    ["architect-led", "Project Architect Walkthrough"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSelectedTourType(id)}
-                    className={`rounded-xl border px-4 py-2.5 text-left text-sm transition ${
-                      selectedTourType === id
-                        ? "border-[#D4AF6A] bg-[#D4AF6A]/20 text-[#F5F2EB]"
-                        : "border-white/10 bg-white/[0.02] text-white/70 hover:text-white"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs uppercase tracking-wider text-white/50">
-                Preferred Time Window
-              </label>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                {["10:30 AM Morning", "4:30 PM Sunset"].map((slot) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => setSelectedTime(slot)}
-                    className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition ${
-                      selectedTime === slot
-                        ? "border-[#D4AF6A] bg-[#D4AF6A]/20 text-[#F5F2EB]"
-                        : "border-white/10 bg-white/[0.02] text-white/70 hover:text-white"
-                    }`}
-                  >
-                    {slot}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                onBookViewing({
-                  day: selectedDay,
-                  time: selectedTime,
-                  tourType: selectedTourType,
-                })
-              }
-              className="w-full rounded-xl bg-[#F5F2EB] py-3 text-sm font-semibold text-[#080A0F] transition hover:bg-[#D4AF6A]"
-            >
-              Confirm Private Showing
-            </button>
-          </div>
-        </section>
-      </div>
+        </ScrollReveal>
+      </section>
     </div>
   );
 }
