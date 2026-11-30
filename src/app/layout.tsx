@@ -25,9 +25,9 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Aura Virtual Estates × Wispr Flow | Live AI Property Tours on a Voice Call",
+  title: "Aura Estates | Private Live Property Tours",
   description:
-    "Interactive 360° luxury real-estate property tours synchronized with a live interruptible AI voice advisor powered by Wispr Flow Pro and Vercel AI Gateway.",
+    "Explore architectural residences across New York, Malibu, and Kyoto with a live private property advisor on an interactive voice call.",
 };
 
 export default function RootLayout({

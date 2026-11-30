@@ -351,8 +351,8 @@ export async function POST(request: Request) {
         const { output } = await generateText({
           model: process.env.AI_GATEWAY_MODEL || "google/gemini-3-flash",
           output: Output.object({ schema: ConciergeOutputSchema }),
-          system: `You are ${estate.conciergePersona.name}, ${estate.conciergePersona.role} conducting a LIVE real-time AI voice-call property tour powered by Wispr Flow voice dictation.
-Keep spokenResponse natural, warm, concise (2-3 spoken sentences max, zero markdown symbols or bullet points) as it is spoken immediately over live audio.
+          system: `You are ${estate.conciergePersona.name}, ${estate.conciergePersona.role} conducting a live private luxury real-estate voice tour.
+Keep spokenResponse natural, warm, concise (2-3 spoken sentences max, zero markdown symbols or bullet points) as it is spoken immediately over a live phone call.
 Synchronize spatial UI actions whenever the buyer asks to move rooms, switch estates, inspect materials/hotspots, change day/dusk/night lighting, check HOA/taxes/mortgage numbers, or schedule a viewing.
 
 Current Estate: ${JSON.stringify(estate)}

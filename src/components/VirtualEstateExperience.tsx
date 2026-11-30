@@ -1,15 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Building,
-  PhoneCall,
-  Radio,
-  Settings2,
-  Shield,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+import { Phone } from "lucide-react";
 import {
   getEstateById,
   LUXURY_ESTATES,
@@ -27,7 +19,6 @@ import {
   type TranscriptEntry,
   type VoiceTurnSource,
 } from "@/components/LiveVoiceCallConsole";
-import { WisprStudioModal } from "@/components/WisprStudioModal";
 
 export function VirtualEstateExperience() {
   const [selectedEstateId, setSelectedEstateId] = useState(
@@ -45,14 +36,13 @@ export function VirtualEstateExperience() {
   const [lightingMood, setLightingMood] = useState<LightingMood>("golden");
   const [sideTab, setSideTab] = useState<SidePanelTab>("specs");
 
-  // Voice Call & TTS State
   const [isCallLive, setIsCallLive] = useState(false);
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
+  const [liveCaption, setLiveCaption] = useState("");
   const [isProcessingTurn, setIsProcessingTurn] = useState(false);
   const [isMutedTts, setIsMutedTts] = useState(false);
   const [transcriptLog, setTranscriptLog] = useState<TranscriptEntry[]>([]);
 
-  // Financial & VIP Booking State synced with Voice Agent
   const [downPaymentPct, setDownPaymentPct] = useState(30);
   const [interestRate, setInterestRate] = useState(5.85);
   const [confirmedBooking, setConfirmedBooking] = useState<{
@@ -61,59 +51,21 @@ export function VirtualEstateExperience() {
     tourType: "private-in-person" | "helicopter-arrival" | "architect-led";
   } | null>(null);
 
-  // Wispr Flow Studio & Telemetry State
-  const [showWisprStudio, setShowWisprStudio] = useState(false);
-  const [wisprApiKey, setWisprApiKey] = useState("");
-  const [autoSendDelayMs, setAutoSendDelayMs] = useState(700);
-  const [stats, setStats] = useState({
-    turnsCount: 0,
-    avgWpm: 168,
-    bargeInsCount: 0,
-    lastLatencyMs: 0,
-  });
-
   const isMutedRef = useRef(isMutedTts);
   useEffect(() => {
     isMutedRef.current = isMutedTts;
   }, [isMutedTts]);
 
-  // Load saved session Wispr API key if any
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("aura_wispr_api_key:v1");
-      if (saved) setWisprApiKey(saved);
-    } catch {
-      // Ignore storage restrictions
-    }
-  }, []);
-
-  const handleSaveApiKey = useCallback((key: string) => {
-    setWisprApiKey(key);
-    try {
-      if (key) {
-        localStorage.setItem("aura_wispr_api_key:v1", key);
-      } else {
-        localStorage.removeItem("aura_wispr_api_key:v1");
-      }
-    } catch {
-      // Ignore storage restrictions
-    }
-  }, []);
-
-  const stopAiSpeech = useCallback((countAsBargeIn = false) => {
+  const stopAiSpeech = useCallback(() => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      if (window.speechSynthesis.speaking && countAsBargeIn) {
-        setStats((prev) => ({
-          ...prev,
-          bargeInsCount: prev.bargeInsCount + 1,
-        }));
-      }
       window.speechSynthesis.cancel();
     }
     setIsAiSpeaking(false);
+    setLiveCaption("");
   }, []);
 
   const speakText = useCallback((text: string) => {
+    setLiveCaption(text);
     if (
       isMutedRef.current ||
       typeof window === "undefined" ||
@@ -144,8 +96,14 @@ export function VirtualEstateExperience() {
     utterance.pitch = 1.0;
 
     utterance.onstart = () => setIsAiSpeaking(true);
-    utterance.onend = () => setIsAiSpeaking(false);
-    utterance.onerror = () => setIsAiSpeaking(false);
+    utterance.onend = () => {
+      setIsAiSpeaking(false);
+      setLiveCaption("");
+    };
+    utterance.onerror = () => {
+      setIsAiSpeaking(false);
+      setLiveCaption("");
+    };
 
     window.speechSynthesis.speak(utterance);
   }, []);
@@ -172,19 +130,19 @@ export function VirtualEstateExperience() {
   }, [estate.conciergePersona.greeting, speakText]);
 
   const handleEndCall = useCallback(() => {
-    stopAiSpeech(false);
+    stopAiSpeech();
     setIsCallLive(false);
   }, [stopAiSpeech]);
 
   const handleSwitchEstate = useCallback(
-    (nextEstateId: string, announce = true) => {
+    (nextEstateId: string) => {
       const nextEstate = getEstateById(nextEstateId);
       setSelectedEstateId(nextEstate.id);
       setActiveRoomId(nextEstate.rooms[0].id);
       setActiveHotspot(null);
       setLightingMood("golden");
-      if (isCallLive && announce) {
-        const msg = `We have arrived at ${nextEstate.name} in ${nextEstate.neighborhood}. ${nextEstate.rooms[0].aiNarration}`;
+      if (isCallLive) {
+        const msg = `We're now at ${nextEstate.name} in ${nextEstate.shortLocation}. ${nextEstate.rooms[0].aiNarration}`;
         setTranscriptLog((prev) => [
           ...prev,
           {
@@ -201,19 +159,14 @@ export function VirtualEstateExperience() {
   );
 
   const handleSubmitVoiceTurn = useCallback(
-    async (
-      transcript: string,
-      source: VoiceTurnSource,
-      estimatedWpm?: number
-    ) => {
-      stopAiSpeech(true);
+    async (transcript: string, source: VoiceTurnSource) => {
+      stopAiSpeech();
 
       const buyerEntry: TranscriptEntry = {
         id: `buyer-${Date.now()}`,
         role: "buyer",
         text: transcript,
         timestamp: nowTime(),
-        source,
       };
 
       setTranscriptLog((prev) => [...prev, buyerEntry]);
@@ -239,14 +192,11 @@ export function VirtualEstateExperience() {
 
         const result = (await response.json()) as ConciergeTurnResult;
 
-        // Apply synchronized spatial updates
         let targetEstate = estate;
         if (result.switchEstateId && result.switchEstateId !== estate.id) {
           targetEstate = getEstateById(result.switchEstateId);
           setSelectedEstateId(targetEstate.id);
-          setActiveRoomId(
-            result.navigateRoomId ?? targetEstate.rooms[0].id
-          );
+          setActiveRoomId(result.navigateRoomId ?? targetEstate.rooms[0].id);
           setActiveHotspot(null);
         } else if (result.navigateRoomId) {
           const validRoom = targetEstate.rooms.find(
@@ -292,28 +242,20 @@ export function VirtualEstateExperience() {
           setConfirmedBooking(result.bookingConfirmation);
         }
 
-        const conciergeEntry: TranscriptEntry = {
-          id: `concierge-${Date.now()}`,
-          role: "concierge",
-          text: result.spokenResponse,
-          timestamp: nowTime(),
-          latencyMs: result.latencyMs,
-        };
-
-        setTranscriptLog((prev) => [...prev, conciergeEntry]);
-        setStats((prev) => ({
-          turnsCount: prev.turnsCount + 1,
-          avgWpm: estimatedWpm
-            ? Math.round((prev.avgWpm + estimatedWpm) / 2)
-            : prev.avgWpm,
-          bargeInsCount: prev.bargeInsCount,
-          lastLatencyMs: result.latencyMs,
-        }));
+        setTranscriptLog((prev) => [
+          ...prev,
+          {
+            id: `concierge-${Date.now()}`,
+            role: "concierge",
+            text: result.spokenResponse,
+            timestamp: nowTime(),
+          },
+        ]);
 
         speakText(result.spokenResponse);
       } catch {
         const fallbackLine =
-          "I'm still right here with you on the line — feel free to repeat that or select any room in the viewport.";
+          "I'm right here on the line — please go ahead or choose any room in the residence.";
         setTranscriptLog((prev) => [
           ...prev,
           {
@@ -328,42 +270,26 @@ export function VirtualEstateExperience() {
         setIsProcessingTurn(false);
       }
     },
-    [
-      activeRoom.id,
-      estate,
-      speakText,
-      stopAiSpeech,
-      transcriptLog,
-    ]
+    [activeRoom.id, estate, speakText, stopAiSpeech, transcriptLog]
   );
 
   return (
     <div className="min-h-screen bg-[#06070A] text-[#F5F2EB] flex flex-col">
-      {/* Top Luxury Architectural Navigation Bar */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#06070A]/88 backdrop-blur-2xl">
+      {/* Clean Luxury Brokerage Header */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#06070A]/90 backdrop-blur-2xl">
         <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          {/* Brand Identity */}
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D4AF6A]/50 bg-gradient-to-br from-[#D4AF6A]/25 to-transparent">
-              <Building className="h-4 w-4 text-[#D4AF6A]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-serif text-xl font-semibold tracking-wide text-[#F5F2EB]">
-                  AURA VIRTUAL ESTATES
-                </span>
-                <span className="hidden md:inline-flex items-center gap-1 rounded-full border border-[#2EE59D]/35 bg-[#2EE59D]/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[#2EE59D]">
-                  <Zap className="h-3 w-3" /> Powered by Wispr Flow
-                </span>
-              </div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-white/45">
-                Live AI Property Tours on a Real-Time Voice Call
-              </p>
-            </div>
+            <span className="font-serif text-2xl font-semibold tracking-[0.14em] text-[#F5F2EB]">
+              AURA
+            </span>
+            <span className="h-4 w-px bg-white/15" />
+            <span className="text-[11px] uppercase tracking-[0.22em] text-white/55">
+              International Realty
+            </span>
           </div>
 
-          {/* Estate Portfolio Selector */}
-          <div className="flex items-center gap-1.5 overflow-x-auto rounded-full border border-white/10 bg-[#0C0F16] p-1">
+          {/* Residence Switcher with Thumbnail Previews */}
+          <div className="flex items-center gap-1.5 overflow-x-auto rounded-full border border-white/10 bg-[#0B0E15] p-1 no-scrollbar">
             {LUXURY_ESTATES.map((item) => {
               const selected = item.id === estate.id;
               return (
@@ -371,16 +297,21 @@ export function VirtualEstateExperience() {
                   key={item.id}
                   type="button"
                   onClick={() => handleSwitchEstate(item.id)}
-                  className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium transition whitespace-nowrap ${
+                  className={`flex items-center gap-2.5 rounded-full pr-3.5 pl-1.5 py-1 text-xs font-medium transition whitespace-nowrap ${
                     selected
-                      ? "bg-[#D4AF6A] text-[#07090E] font-semibold shadow"
-                      : "text-white/70 hover:text-white"
+                      ? "bg-[#F5F2EB] text-[#07090E] font-semibold shadow"
+                      : "text-white/75 hover:text-white"
                   }`}
                 >
+                  <img
+                    src={item.rooms[0].imageUrl}
+                    alt={item.name}
+                    className="h-6 w-6 rounded-full object-cover"
+                  />
                   <span>{item.name}</span>
                   <span
                     className={`font-mono text-[10px] ${
-                      selected ? "text-[#07090E]/80" : "text-[#D4AF6A]"
+                      selected ? "text-[#07090E]/70" : "text-[#D4AF6A]"
                     }`}
                   >
                     {item.priceFormatted}
@@ -390,40 +321,33 @@ export function VirtualEstateExperience() {
             })}
           </div>
 
-          {/* Right Controls: Wispr Flow Studio + Live Call Status */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowWisprStudio(true)}
-              className="flex items-center gap-1.5 rounded-full border border-[#2EE59D]/35 bg-[#2EE59D]/10 px-3.5 py-1.5 font-mono text-[11px] font-medium text-[#2EE59D] transition hover:bg-[#2EE59D]/20"
-            >
-              <Settings2 className="h-3.5 w-3.5" />
-              Wispr Pro Studio
-            </button>
-
+          {/* Direct Advisor Phone Status */}
+          <div className="hidden xl:flex items-center gap-3">
+            <span className="font-mono text-xs text-white/55">
+              {estate.conciergePersona.phoneDisplay}
+            </span>
             {!isCallLive ? (
               <button
                 type="button"
                 onClick={handleStartCall}
-                className="hidden sm:flex items-center gap-1.5 rounded-full bg-[#F5F2EB] px-4 py-1.5 text-xs font-semibold text-[#06070A] transition hover:bg-[#D4AF6A]"
+                className="flex items-center gap-1.5 rounded-full border border-[#D4AF6A]/50 bg-[#D4AF6A]/15 px-4 py-1.5 text-xs font-medium text-[#F5F2EB] transition hover:bg-[#D4AF6A] hover:text-[#06070A]"
               >
-                <PhoneCall className="h-3.5 w-3.5" />
-                Join Live Tour Call
+                <Phone className="h-3.5 w-3.5" />
+                Live Private Tour
               </button>
             ) : (
-              <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-[#2EE59D]/45 bg-[#2EE59D]/15 px-3.5 py-1.5 font-mono text-[11px] text-[#2EE59D]">
-                <Radio className="h-3.5 w-3.5 animate-pulse" />
-                ON VOICE CALL
-              </div>
+              <span className="flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-medium text-emerald-400">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                Connected with {estate.conciergePersona.name.split(" ")[0]}
+              </span>
             )}
           </div>
         </div>
       </header>
 
-      {/* Main Spatial Command Stage */}
+      {/* Main Tour Layout */}
       <main className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col gap-4 p-4 sm:px-6 lg:grid lg:grid-cols-12 lg:gap-4">
-        {/* Centerpiece 360° Spatial Property Viewport (7 cols) */}
-        <section className="h-[520px] sm:h-[600px] lg:col-span-7 lg:h-[calc(100vh-8.2rem)]">
+        <section className="h-[520px] sm:h-[620px] lg:col-span-8 lg:h-[calc(100vh-5.5rem)]">
           <SpatialViewport
             estate={estate}
             activeRoom={activeRoom}
@@ -431,22 +355,22 @@ export function VirtualEstateExperience() {
             lightingMood={lightingMood}
             isCallLive={isCallLive}
             isAiSpeaking={isAiSpeaking}
+            liveCaption={liveCaption}
             onSelectRoom={(roomId) => setActiveRoomId(roomId)}
             onSelectHotspot={(spot) => setActiveHotspot(spot)}
             onChangeLighting={(mood) => setLightingMood(mood)}
             onAskAboutHotspot={(spot) => {
               if (!isCallLive) handleStartCall();
               void handleSubmitVoiceTurn(
-                `Tell me about the ${spot.label} and its provenance.`,
+                `Tell me more about the ${spot.label}.`,
                 "quick-prompt"
               );
             }}
           />
         </section>
 
-        {/* Live Wispr Flow Voice Call HUD + Synchronized Insights (5 cols) */}
-        <section className="grid gap-4 md:grid-cols-2 lg:col-span-5 lg:grid-cols-1 lg:grid-rows-[1.15fr_0.85fr] lg:h-[calc(100vh-8.2rem)]">
-          <div className="min-h-[410px] lg:min-h-0">
+        <section className="grid gap-4 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1 lg:grid-rows-[1.15fr_0.85fr] lg:h-[calc(100vh-5.5rem)]">
+          <div className="min-h-[400px] lg:min-h-0">
             <LiveVoiceCallConsole
               estate={estate}
               isCallLive={isCallLive}
@@ -454,23 +378,18 @@ export function VirtualEstateExperience() {
               isProcessingTurn={isProcessingTurn}
               isMutedTts={isMutedTts}
               transcriptLog={transcriptLog}
-              wisprApiKey={wisprApiKey}
-              autoSendDelayMs={autoSendDelayMs}
               onStartCall={handleStartCall}
               onEndCall={handleEndCall}
               onToggleMuteTts={() => {
-                if (!isMutedTts) stopAiSpeech(false);
+                if (!isMutedTts) stopAiSpeech();
                 setIsMutedTts((m) => !m);
               }}
-              onInterruptAi={() => stopAiSpeech(true)}
-              onSubmitVoiceTurn={(txt, src, wpm) =>
-                void handleSubmitVoiceTurn(txt, src, wpm)
-              }
-              onOpenWisprStudio={() => setShowWisprStudio(true)}
+              onInterruptAi={stopAiSpeech}
+              onSubmitVoiceTurn={(txt, src) => void handleSubmitVoiceTurn(txt, src)}
             />
           </div>
 
-          <div className="min-h-[360px] lg:min-h-0">
+          <div className="min-h-[340px] lg:min-h-0">
             <EstateInsightsPanel
               estate={estate}
               activeTab={sideTab}
@@ -484,10 +403,10 @@ export function VirtualEstateExperience() {
                 setConfirmedBooking(booking);
                 if (isCallLive) {
                   speakText(
-                    `Your VIP ${booking.tourType.replace(
+                    `Wonderful — I've scheduled your ${booking.tourType.replace(
                       /-/g,
                       " "
-                    )} pass for ${estate.name} is confirmed for ${booking.day} at ${booking.time}.`
+                    )} at ${estate.name} for ${booking.day} at ${booking.time}.`
                   );
                 }
               }}
@@ -495,36 +414,6 @@ export function VirtualEstateExperience() {
           </div>
         </section>
       </main>
-
-      {/* Architectural Footer Strip */}
-      <footer className="border-t border-white/8 bg-[#050609] px-6 py-2.5">
-        <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-white/45">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1 text-[#D4AF6A]">
-              <Sparkles className="h-3 w-3" /> Spatial Voice Digital Twin
-            </span>
-            <span>•</span>
-            <span>Wispr Flow Pro Desktop + 16kHz PCM WAV API</span>
-            <span>•</span>
-            <span>Barge-In &lt;15ms Interruption</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Shield className="h-3 w-3 text-[#2EE59D]" />
-            <span>Vercel Fluid Compute · AI Gateway Ready</span>
-          </div>
-        </div>
-      </footer>
-
-      <WisprStudioModal
-        isOpen={showWisprStudio}
-        onClose={() => setShowWisprStudio(false)}
-        estate={estate}
-        wisprApiKey={wisprApiKey}
-        onSaveApiKey={handleSaveApiKey}
-        autoSendDelayMs={autoSendDelayMs}
-        onChangeAutoSendDelay={setAutoSendDelayMs}
-        stats={stats}
-      />
     </div>
   );
 }

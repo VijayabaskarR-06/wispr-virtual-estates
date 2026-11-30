@@ -2,22 +2,15 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AudioLines,
   Mic,
   MicOff,
-  PhoneCall,
+  Phone,
   PhoneOff,
   Send,
-  Sparkles,
   Volume2,
   VolumeX,
-  Zap,
 } from "lucide-react";
 import type { LuxuryEstate } from "@/data/estates";
-import {
-  startWavRecordingSession,
-  type WavRecordingSession,
-} from "@/lib/audioRecorder";
 
 export type VoiceTurnSource =
   | "wispr-desktop"
@@ -30,8 +23,6 @@ export interface TranscriptEntry {
   role: "buyer" | "concierge";
   text: string;
   timestamp: string;
-  source?: VoiceTurnSource;
-  latencyMs?: number;
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -63,28 +54,44 @@ interface LiveVoiceCallConsoleProps {
   isProcessingTurn: boolean;
   isMutedTts: boolean;
   transcriptLog: TranscriptEntry[];
-  wisprApiKey: string;
-  autoSendDelayMs: number;
   onStartCall: () => void;
   onEndCall: () => void;
   onToggleMuteTts: () => void;
   onInterruptAi: () => void;
-  onSubmitVoiceTurn: (
-    text: string,
-    source: VoiceTurnSource,
-    estimatedWpm?: number
-  ) => void;
-  onOpenWisprStudio: () => void;
+  onSubmitVoiceTurn: (text: string, source: VoiceTurnSource) => void;
 }
 
-const SUGGESTED_VOICE_PROMPTS = [
-  "Walk me into the Chef's Kitchen",
-  "Zoom in on the Calacatta marble",
-  "Show Architectural Night lighting",
-  "Run carrying costs with 30% down",
-  "Switch to the Malibu Ocean Pavilion",
-  "Book a Friday sunset helicopter tour",
+const QUICK_QUESTIONS = [
+  "Show me the Chef's Kitchen",
+  "Step out onto the Terrace",
+  "Switch to evening lighting",
+  "What are the monthly HOA & taxes?",
+  "Tour the Malibu villa",
+  "Schedule a Friday sunset viewing",
 ];
+
+function playCallChime(connect: boolean) {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(connect ? 528 : 396, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(
+      connect ? 660 : 290,
+      ctx.currentTime + 0.16
+    );
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.24);
+    setTimeout(() => void ctx.close(), 350);
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
 
 export function LiveVoiceCallConsole({
   estate,
@@ -93,302 +100,206 @@ export function LiveVoiceCallConsole({
   isProcessingTurn,
   isMutedTts,
   transcriptLog,
-  wisprApiKey,
-  autoSendDelayMs,
   onStartCall,
   onEndCall,
   onToggleMuteTts,
   onInterruptAi,
   onSubmitVoiceTurn,
-  onOpenWisprStudio,
 }: LiveVoiceCallConsoleProps) {
-  const [receptorText, setReceptorText] = useState("");
+  const [messageInput, setMessageInput] = useState("");
   const [interimSpeech, setInterimSpeech] = useState("");
-  const [isWisprBurstDetected, setIsWisprBurstDetected] = useState(false);
-  const [isBrowserMicListening, setIsBrowserMicListening] = useState(false);
-  const [isRecordingWav, setIsRecordingWav] = useState(false);
+  const [isMicMuted, setIsMicMuted] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
   const [waveBars, setWaveBars] = useState<number[]>(() =>
-    Array.from({ length: 24 }, () => 0.16)
-  );
-  const [statusHint, setStatusHint] = useState<string>(
-    "Hold Fn with Wispr Flow Pro or tap Browser Mic to speak"
+    Array.from({ length: 20 }, () => 0.18)
   );
 
-  const receptorInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const logEndRef = useRef<HTMLDivElement | null>(null);
-  const autoDispatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastInputAtRef = useRef<number>(0);
-  const lastInputLenRef = useRef<number>(0);
-  const burstStartedAtRef = useRef<number>(0);
-  const wavSessionRef = useRef<WavRecordingSession | null>(null);
+  const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLenRef = useRef<number>(0);
+  const lastTimeRef = useRef<number>(0);
   const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
+  const isCallLiveRef = useRef(isCallLive);
+  const isMicMutedRef = useRef(isMicMuted);
+  const isAiSpeakingRef = useRef(isAiSpeaking);
 
-  // Scroll transcript log gently on new messages
+  useEffect(() => {
+    isCallLiveRef.current = isCallLive;
+  }, [isCallLive]);
+  useEffect(() => {
+    isMicMutedRef.current = isMicMuted;
+  }, [isMicMuted]);
+  useEffect(() => {
+    isAiSpeakingRef.current = isAiSpeaking;
+  }, [isAiSpeaking]);
+
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [transcriptLog.length, interimSpeech]);
 
-  // Call duration clock
   useEffect(() => {
     if (!isCallLive) {
       setCallSeconds(0);
       return;
     }
-    const interval = setInterval(() => {
-      setCallSeconds((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(interval);
+    const timer = setInterval(() => setCallSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
   }, [isCallLive]);
 
-  // Keep Wispr Flow Pro Live Receptor focused when call starts
-  useEffect(() => {
-    if (isCallLive) {
-      receptorInputRef.current?.focus();
-    }
-  }, [isCallLive]);
-
-  // Animate 24-bar acoustic visualizer during live audio states
-  useEffect(() => {
-    if (
-      !isCallLive &&
-      !isAiSpeaking &&
-      !isRecordingWav &&
-      !isBrowserMicListening
-    ) {
-      setWaveBars(Array.from({ length: 24 }, () => 0.14));
-      return;
-    }
-
-    const interval = setInterval(() => {
-      if (wavSessionRef.current && isRecordingWav) {
-        const levels = wavSessionRef.current.getFrequencyLevels();
-        setWaveBars(levels.map((v) => Math.max(0.14, Math.min(1, v * 1.4))));
-      } else if (isAiSpeaking || isBrowserMicListening || receptorText.length > 0) {
-        const t = Date.now() / 140;
-        setWaveBars(
-          Array.from({ length: 24 }, (_, idx) => {
-            const wave =
-              0.28 +
-              Math.abs(Math.sin(t + idx * 0.45)) * 0.52 +
-              Math.random() * 0.18;
-            return Math.min(1, wave);
-          })
-        );
-      } else {
-        setWaveBars(
-          Array.from({ length: 24 }, (_, idx) =>
-            0.14 + Math.abs(Math.sin(Date.now() / 500 + idx * 0.3)) * 0.12
-          )
-        );
-      }
-    }, 75);
-
-    return () => clearInterval(interval);
-  }, [
-    isCallLive,
-    isAiSpeaking,
-    isRecordingWav,
-    isBrowserMicListening,
-    receptorText.length,
-  ]);
-
-  const dispatchReceptorTurn = useCallback(
-    (rawText: string, burstFlag: boolean) => {
-      const cleaned = rawText.trim();
-      if (!cleaned) return;
-      if (autoDispatchTimerRef.current) {
-        clearTimeout(autoDispatchTimerRef.current);
-        autoDispatchTimerRef.current = null;
-      }
-
-      const elapsedMin = Math.max(
-        0.04,
-        (performance.now() - (burstStartedAtRef.current || performance.now() - 2500)) /
-          60000
-      );
-      const wordCount = cleaned.split(/\s+/).length;
-      const estimatedWpm = burstFlag
-        ? Math.min(220, Math.max(135, Math.round(wordCount / elapsedMin)))
-        : undefined;
-
-      setReceptorText("");
-      setIsWisprBurstDetected(false);
-      lastInputLenRef.current = 0;
-
-      onSubmitVoiceTurn(
-        cleaned,
-        burstFlag ? "wispr-desktop" : "wispr-desktop",
-        estimatedWpm ?? 168
-      );
-    },
-    [onSubmitVoiceTurn]
-  );
-
-  const handleReceptorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const nextVal = e.target.value;
-    const now = performance.now();
-    const deltaChars = nextVal.length - lastInputLenRef.current;
-    const deltaMs = now - lastInputAtRef.current;
-
-    if (lastInputLenRef.current === 0 && nextVal.length > 0) {
-      burstStartedAtRef.current = now;
-    }
-
-    // Immediate Barge-In: cut off AI speech the millisecond Wispr Flow or user starts speaking
-    if (nextVal.length > 0 && isAiSpeaking) {
-      onInterruptAi();
-    }
-
-    // Detect Wispr Flow Desktop rapid multi-character paste/stream burst
-    const looksLikeWisprBurst =
-      deltaChars >= 5 || (deltaChars >= 2 && deltaMs < 65) || isWisprBurstDetected;
-
-    if (looksLikeWisprBurst && nextVal.trim().length > 0) {
-      setIsWisprBurstDetected(true);
-      setStatusHint("Wispr Flow Pro dictation burst detected · Auto-sending...");
-    }
-
-    lastInputAtRef.current = now;
-    lastInputLenRef.current = nextVal.length;
-    setReceptorText(nextVal);
-
-    if (autoDispatchTimerRef.current) {
-      clearTimeout(autoDispatchTimerRef.current);
-    }
-
-    // Hands-free cadence auto-submit during an active call when Wispr Flow injects speech
-    if (isCallLive && looksLikeWisprBurst && nextVal.trim().split(/\s+/).length >= 2) {
-      autoDispatchTimerRef.current = setTimeout(() => {
-        dispatchReceptorTurn(nextVal, true);
-      }, autoSendDelayMs);
-    }
-  };
-
-  // Toggle 16kHz Wispr Cloud WAV recording OR Browser Neural SpeechRecognition
-  const toggleDirectMicCapture = async () => {
-    if (!isCallLive) {
-      onStartCall();
-    }
-
-    onInterruptAi();
-
-    // Stop active WAV session and send to /api/wispr/transcribe
-    if (isRecordingWav && wavSessionRef.current) {
-      setIsRecordingWav(false);
-      setStatusHint("Encoding 16kHz PCM WAV → Wispr Flow Cloud API...");
+  const stopBrowserRecognition = useCallback(() => {
+    if (speechRecRef.current) {
       try {
-        const { base64Wav } = await wavSessionRef.current.stop();
-        wavSessionRef.current = null;
-        const res = await fetch("/api/wispr/transcribe", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(wisprApiKey ? { "x-wispr-api-key": wisprApiKey } : {}),
-          },
-          body: JSON.stringify({
-            audio: base64Wav,
-            dictionaryContext: estate.wisprDictionary,
-            estateName: estate.name,
-          }),
-        });
-        const data = (await res.json()) as {
-          configured?: boolean;
-          text?: string;
-          error?: string;
-        };
-        if (data.text && data.text.trim()) {
-          setStatusHint("Wispr Flow 16kHz API transcript received");
-          onSubmitVoiceTurn(data.text.trim(), "wispr-cloud-api", 174);
-        } else {
-          setStatusHint(
-            data.error ||
-              "No speech detected in WAV clip. Hold Fn for Wispr Flow Pro or speak louder."
-          );
-        }
+        speechRecRef.current.onend = null;
+        speechRecRef.current.stop();
       } catch {
-        setStatusHint("WAV capture ended — use Wispr Flow Fn hotkey anytime.");
+        // Ignore already stopped
       }
+      speechRecRef.current = null;
+    }
+    setIsListening(false);
+    setInterimSpeech("");
+  }, []);
+
+  const startBrowserRecognition = useCallback(() => {
+    if (!isCallLiveRef.current || isMicMutedRef.current || isAiSpeakingRef.current) {
       return;
     }
 
-    // Stop active Browser SpeechRecognition
-    if (isBrowserMicListening && speechRecRef.current) {
-      speechRecRef.current.stop();
-      setIsBrowserMicListening(false);
-      return;
-    }
-
-    // If user configured a Wispr Platform API Key, use 16kHz PCM WAV Cloud Pipeline
-    if (wisprApiKey.trim().length > 0) {
-      try {
-        const session = await startWavRecordingSession();
-        wavSessionRef.current = session;
-        setIsRecordingWav(true);
-        setStatusHint("Recording 16kHz Mono PCM WAV · Tap Mic again to send to Wispr API");
-        return;
-      } catch {
-        setStatusHint("Microphone permission required — or use Wispr Flow Desktop Fn key.");
-        return;
-      }
-    }
-
-    // Universal Browser Neural SpeechRecognition + Barge-In
     const w = window as unknown as {
       SpeechRecognition?: new () => BrowserSpeechRecognition;
       webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
     };
     const SpeechRecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRecCtor) return;
 
-    if (!SpeechRecCtor) {
-      receptorInputRef.current?.focus();
-      setStatusHint(
-        "Receptor focused — press your Wispr Flow Pro hotkey (Fn) and speak!"
-      );
+    stopBrowserRecognition();
+
+    try {
+      const recognition = new SpeechRecCtor();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = "en-US";
+
+      recognition.onresult = (event) => {
+        let interim = "";
+        let finalText = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          if (res.isFinal) {
+            finalText += res[0].transcript;
+          } else {
+            interim += res[0].transcript;
+          }
+        }
+        if (interim) {
+          if (isAiSpeakingRef.current) onInterruptAi();
+          setInterimSpeech(interim);
+        }
+        if (finalText.trim()) {
+          setInterimSpeech("");
+          onSubmitVoiceTurn(finalText.trim(), "web-speech");
+        }
+      };
+
+      recognition.onerror = () => {
+        setIsListening(false);
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+        // Seamlessly keep phone line open while call is active
+        if (
+          isCallLiveRef.current &&
+          !isMicMutedRef.current &&
+          !isAiSpeakingRef.current
+        ) {
+          setTimeout(() => startBrowserRecognition(), 280);
+        }
+      };
+
+      speechRecRef.current = recognition;
+      recognition.start();
+      setIsListening(true);
+    } catch {
+      setIsListening(false);
+    }
+  }, [onInterruptAi, onSubmitVoiceTurn, stopBrowserRecognition]);
+
+  // Automatically manage continuous open-mic phone line around advisor speech
+  useEffect(() => {
+    if (!isCallLive || isMicMuted) {
+      stopBrowserRecognition();
       return;
     }
+    if (isAiSpeaking) {
+      stopBrowserRecognition();
+      return;
+    }
+    const t = setTimeout(() => {
+      startBrowserRecognition();
+      inputRef.current?.focus();
+    }, 220);
+    return () => clearTimeout(t);
+  }, [
+    isCallLive,
+    isMicMuted,
+    isAiSpeaking,
+    startBrowserRecognition,
+    stopBrowserRecognition,
+  ]);
 
-    const recognition = new SpeechRecCtor();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = "en-US";
+  // Acoustic waveform animation
+  useEffect(() => {
+    if (!isCallLive) {
+      setWaveBars(Array.from({ length: 20 }, () => 0.16));
+      return;
+    }
+    const interval = setInterval(() => {
+      const active = isAiSpeaking || Boolean(interimSpeech) || messageInput.length > 0;
+      const t = Date.now() / 130;
+      setWaveBars(
+        Array.from({ length: 20 }, (_, idx) =>
+          active
+            ? Math.min(1, 0.26 + Math.abs(Math.sin(t + idx * 0.5)) * 0.56 + Math.random() * 0.16)
+            : 0.16 + Math.abs(Math.sin(Date.now() / 480 + idx * 0.35)) * 0.12
+        )
+      );
+    }, 75);
+    return () => clearInterval(interval);
+  }, [isCallLive, isAiSpeaking, interimSpeech, messageInput.length]);
 
-    recognition.onresult = (event) => {
-      let interim = "";
-      let finalTranscript = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        if (res.isFinal) {
-          finalTranscript += res[0].transcript;
-        } else {
-          interim += res[0].transcript;
+  // Silently support OS-level voice dictation bursts without displaying any technical badges
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    const now = performance.now();
+    const delta = val.length - lastLenRef.current;
+    const dt = now - lastTimeRef.current;
+
+    if (val.length > 0 && isAiSpeaking) {
+      onInterruptAi();
+    }
+
+    const isDictationBurst = delta >= 6 || (delta >= 3 && dt < 55);
+    lastLenRef.current = val.length;
+    lastTimeRef.current = now;
+    setMessageInput(val);
+
+    if (autoSubmitTimerRef.current) {
+      clearTimeout(autoSubmitTimerRef.current);
+    }
+
+    if (isCallLive && isDictationBurst && val.trim().split(/\s+/).length >= 2) {
+      autoSubmitTimerRef.current = setTimeout(() => {
+        const clean = val.trim();
+        if (clean) {
+          setMessageInput("");
+          lastLenRef.current = 0;
+          onSubmitVoiceTurn(clean, "wispr-desktop");
         }
-      }
-      if (interim) {
-        onInterruptAi();
-        setInterimSpeech(interim);
-      }
-      if (finalTranscript.trim()) {
-        setInterimSpeech("");
-        setIsBrowserMicListening(false);
-        onSubmitVoiceTurn(finalTranscript.trim(), "web-speech", 152);
-      }
-    };
-
-    recognition.onerror = () => {
-      setIsBrowserMicListening(false);
-      setInterimSpeech("");
-      receptorInputRef.current?.focus();
-    };
-
-    recognition.onend = () => {
-      setIsBrowserMicListening(false);
-    };
-
-    speechRecRef.current = recognition;
-    setIsBrowserMicListening(true);
-    setStatusHint("Listening live · Speak naturally to your AI Estate Advisor...");
-    recognition.start();
+      }, 650);
+    }
   };
 
   const formattedClock = `${String(Math.floor(callSeconds / 60)).padStart(
@@ -397,130 +308,154 @@ export function LiveVoiceCallConsole({
   )}:${String(callSeconds % 60).padStart(2, "0")}`;
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-white/10 bg-[#0A0D13]/92 backdrop-blur-xl overflow-hidden">
-      {/* Voice Call Header */}
-      <div className="border-b border-white/10 bg-gradient-to-r from-[#0C1118] via-[#101722] to-[#0C1118] p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <div className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[#D4AF6A]/45 bg-[#D4AF6A]/12 font-serif text-lg font-semibold text-[#D4AF6A]">
-              {estate.conciergePersona.name
-                .split(" ")
-                .map((n) => n[0])
-                .join("")}
-              <span
-                className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-[#0A0D13] ${
-                  isCallLive ? "bg-[#2EE59D]" : "bg-white/35"
-                }`}
-              />
+    <div className="flex h-full flex-col rounded-2xl border border-white/10 bg-[#0A0D13]/95 backdrop-blur-xl overflow-hidden">
+      {/* Realistic Private Advisor Call Header */}
+      <div className="border-b border-white/10 bg-gradient-to-b from-[#111621] to-[#0A0D13] p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <div className="relative">
+              {isCallLive && (isAiSpeaking || isListening) ? (
+                <span className="absolute -inset-1 rounded-full bg-[#D4AF6A]/25 animate-ping" />
+              ) : null}
+              <div className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[#D4AF6A]/50 bg-[#171C28] font-serif text-lg font-semibold text-[#F5F2EB]">
+                {estate.conciergePersona.name
+                  .split(" ")
+                  .map((n) => n[0])
+                  .join("")}
+                <span
+                  className={`absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-[#0A0D13] ${
+                    isCallLive ? "bg-emerald-400" : "bg-amber-300"
+                  }`}
+                />
+              </div>
             </div>
+
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-semibold text-[#F5F2EB]">
                   {estate.conciergePersona.name}
                 </h3>
                 {isCallLive ? (
-                  <span className="rounded-full bg-[#2EE59D]/15 px-2 py-0.5 font-mono text-[10px] font-medium text-[#2EE59D]">
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-400">
                     {formattedClock}
                   </span>
-                ) : null}
+                ) : (
+                  <span className="text-[11px] text-emerald-400">Online</span>
+                )}
               </div>
-              <p className="text-[11px] text-white/55">
-                {estate.conciergePersona.role}
+              <p className="text-xs text-white/55">
+                {estate.conciergePersona.role} · {estate.conciergePersona.licenseId}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onToggleMuteTts}
-              title={isMutedTts ? "Unmute Advisor Voice" : "Mute Advisor Voice"}
-              className="rounded-full border border-white/12 bg-white/[0.04] p-2 text-white/75 hover:bg-white/10 hover:text-white"
-            >
-              {isMutedTts ? (
-                <VolumeX className="h-4 w-4 text-rose-400" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-[#D4AF6A]" />
-              )}
-            </button>
-
-            {isCallLive ? (
+          {/* Realistic Phone Call Controls */}
+          {isCallLive ? (
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={onEndCall}
-                className="flex items-center gap-1.5 rounded-full bg-rose-500/90 px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition hover:bg-rose-500"
+                onClick={() => {
+                  if (!isMicMuted && isAiSpeaking) onInterruptAi();
+                  setIsMicMuted((m) => !m);
+                }}
+                title={isMicMuted ? "Unmute Microphone" : "Mute Microphone"}
+                className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                  isMicMuted
+                    ? "border-rose-500/40 bg-rose-500/20 text-rose-300"
+                    : "border-white/15 bg-white/[0.06] text-white hover:bg-white/15"
+                }`}
+              >
+                {isMicMuted ? (
+                  <MicOff className="h-4 w-4" />
+                ) : (
+                  <Mic className="h-4 w-4 text-emerald-400" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleMuteTts}
+                title={isMutedTts ? "Unmute Speaker" : "Mute Speaker"}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-white/80 hover:bg-white/15 hover:text-white"
+              >
+                {isMutedTts ? (
+                  <VolumeX className="h-4 w-4 text-rose-400" />
+                ) : (
+                  <Volume2 className="h-4 w-4 text-[#D4AF6A]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playCallChime(false);
+                  stopBrowserRecognition();
+                  onEndCall();
+                }}
+                className="flex items-center gap-1.5 rounded-full bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
               >
                 <PhoneOff className="h-3.5 w-3.5" />
-                End Call
+                End
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onStartCall}
-                className="flex items-center gap-1.5 rounded-full bg-[#2EE59D] px-4 py-2 text-xs font-bold text-[#05080D] shadow-[0_0_25px_rgba(46,229,157,0.4)] transition hover:bg-[#57f0b2]"
-              >
-                <PhoneCall className="h-3.5 w-3.5" />
-                Start Live Voice Tour
-              </button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                playCallChime(true);
+                onStartCall();
+              }}
+              className="flex items-center gap-2 rounded-full bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#04110B] shadow-[0_6px_24px_rgba(16,185,129,0.35)] transition hover:bg-emerald-400"
+            >
+              <Phone className="h-3.5 w-3.5" />
+              Call Advisor
+            </button>
+          )}
         </div>
 
-        {/* 24-Bar Real-Time Acoustic Visualizer */}
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-[#06080C]/90 px-3 py-2">
-          <div className="flex items-center gap-1.5">
-            <AudioLines
-              className={`h-3.5 w-3.5 ${
-                isCallLive ? "text-[#2EE59D]" : "text-white/35"
-              }`}
-            />
-            <span className="font-mono text-[10px] uppercase tracking-wider text-white/65">
+        {/* Subtle Live Voice Audio Line */}
+        {isCallLive ? (
+          <div className="mt-3 flex items-center justify-between rounded-xl border border-white/8 bg-black/40 px-3 py-2">
+            <span className="text-[11px] text-white/70">
               {isProcessingTurn
-                ? "AI Reasoning..."
+                ? `${estate.conciergePersona.name.split(" ")[0]} is checking details...`
                 : isAiSpeaking
-                ? "Advisor Speaking"
-                : isRecordingWav
-                ? "16kHz WAV Capture"
-                : isBrowserMicListening
-                ? "Voice Stream Active"
-                : isCallLive
-                ? "Wispr Flow Ready"
-                : "Standby"}
+                ? `${estate.conciergePersona.name.split(" ")[0]} is speaking — speak anytime to interrupt`
+                : isMicMuted
+                ? "Microphone muted"
+                : "Listening — speak naturally"}
             </span>
+            <div className="flex h-4 items-center gap-[3px]">
+              {waveBars.map((level, idx) => (
+                <span
+                  key={idx}
+                  style={{ height: `${Math.max(18, Math.round(level * 100))}%` }}
+                  className={`w-[2.5px] rounded-full transition-all duration-75 ${
+                    isAiSpeaking
+                      ? "bg-[#D4AF6A]"
+                      : interimSpeech
+                      ? "bg-emerald-400"
+                      : "bg-white/30"
+                  }`}
+                />
+              ))}
+            </div>
           </div>
-
-          <div className="flex h-5 items-center gap-[3px]">
-            {waveBars.map((level, idx) => (
-              <span
-                key={idx}
-                style={{ height: `${Math.max(16, Math.round(level * 100))}%` }}
-                className={`w-[3px] rounded-full transition-all duration-75 ${
-                  isRecordingWav || isBrowserMicListening || isWisprBurstDetected
-                    ? "bg-[#2EE59D]"
-                    : isAiSpeaking
-                    ? "bg-[#D4AF6A]"
-                    : "bg-white/20"
-                }`}
-              />
-            ))}
-          </div>
-        </div>
+        ) : null}
       </div>
 
-      {/* Live Conversation Transcript Stream */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      {/* Live Tour Conversation Thread */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-3">
         {transcriptLog.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center">
-            <Zap className="mx-auto h-5 w-5 text-[#2EE59D]" />
-            <p className="mt-2 font-serif text-base text-[#F5F2EB]">
-              Hands-Free Spatial Property Call
+          <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-white/8 bg-white/[0.015] p-6 text-center">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#D4AF6A]/15 text-[#D4AF6A]">
+              <Phone className="h-5 w-5" />
+            </div>
+            <p className="mt-3 font-serif text-lg text-[#F5F2EB]">
+              Private Guided Voice Tour
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-white/60">
-              Press <strong>Start Live Voice Tour</strong>, then hold{" "}
-              <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-[#2EE59D]">
-                Fn
-              </kbd>{" "}
-              with <strong>Wispr Flow Pro</strong> (or tap the Mic button) to walk rooms, inspect stone &amp; glazing, switch day/night lighting, or model financing live.
+            <p className="mt-1 max-w-xs text-xs leading-relaxed text-white/60">
+              Start a live audio call with {estate.conciergePersona.name} to walk through rooms, inspect finishes, adjust lighting, or review ownership costs in real time.
             </p>
           </div>
         ) : (
@@ -531,30 +466,16 @@ export function LiveVoiceCallConsole({
                 entry.role === "buyer" ? "items-end" : "items-start"
               }`}
             >
-              <div className="mb-1 flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-white/40">
-                <span>
-                  {entry.role === "buyer" ? "You" : estate.conciergePersona.name}
-                </span>
-                {entry.source === "wispr-desktop" ? (
-                  <span className="rounded bg-[#2EE59D]/15 px-1.5 py-0.5 text-[#2EE59D]">
-                    ⚡ Wispr Flow Pro
-                  </span>
-                ) : entry.source === "wispr-cloud-api" ? (
-                  <span className="rounded bg-[#2EE59D]/15 px-1.5 py-0.5 text-[#2EE59D]">
-                    ⚡ Wispr 16kHz API
-                  </span>
-                ) : entry.source === "web-speech" ? (
-                  <span className="rounded bg-[#D4AF6A]/15 px-1.5 py-0.5 text-[#D4AF6A]">
-                    🎙 Live Voice
-                  </span>
-                ) : null}
-                {entry.latencyMs ? <span>· {entry.latencyMs}ms</span> : null}
-              </div>
-
+              <span className="mb-1 text-[10px] text-white/40">
+                {entry.role === "buyer"
+                  ? "You"
+                  : estate.conciergePersona.name.split(" ")[0]}{" "}
+                · {entry.timestamp}
+              </span>
               <div
-                className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                   entry.role === "buyer"
-                    ? "rounded-br-sm border border-[#2EE59D]/35 bg-[#2EE59D]/12 text-[#F5F2EB]"
+                    ? "rounded-br-sm bg-[#F5F2EB] text-[#090B10] font-medium"
                     : "rounded-bl-sm border border-white/10 bg-white/[0.04] text-white/90"
                 }`}
               >
@@ -566,115 +487,72 @@ export function LiveVoiceCallConsole({
 
         {interimSpeech ? (
           <div className="flex flex-col items-end">
-            <span className="mb-1 font-mono text-[9px] uppercase text-[#2EE59D]">
-              Streaming Live Speech...
-            </span>
-            <div className="max-w-[90%] rounded-2xl border border-[#2EE59D]/40 bg-[#2EE59D]/10 px-3.5 py-2 text-xs italic text-[#2EE59D]">
-              {interimSpeech}
+            <div className="max-w-[88%] rounded-2xl border border-emerald-400/35 bg-emerald-400/10 px-3.5 py-2 text-xs text-emerald-200">
+              {interimSpeech}...
             </div>
-          </div>
-        ) : null}
-
-        {isProcessingTurn ? (
-          <div className="flex items-center gap-2 font-mono text-[11px] text-[#D4AF6A]">
-            <Sparkles className="h-3.5 w-3.5 animate-spin" />
-            Syncing spatial camera &amp; architectural response...
           </div>
         ) : null}
 
         <div ref={logEndRef} />
       </div>
 
-      {/* Quick Guided Voice Prompts */}
-      <div className="border-t border-white/8 bg-[#07090E]/90 px-3 py-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          {SUGGESTED_VOICE_PROMPTS.map((prompt) => (
+      {/* Quick Conversation Prompts */}
+      <div className="border-t border-white/8 bg-[#080A0F] px-3 py-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {QUICK_QUESTIONS.map((q) => (
             <button
-              key={prompt}
+              key={q}
               type="button"
               onClick={() => {
-                if (!isCallLive) onStartCall();
+                if (!isCallLive) {
+                  playCallChime(true);
+                  onStartCall();
+                }
                 onInterruptAi();
-                onSubmitVoiceTurn(prompt, "quick-prompt");
+                onSubmitVoiceTurn(q, "quick-prompt");
               }}
-              className="shrink-0 rounded-full border border-white/12 bg-white/[0.03] px-2.5 py-1 text-[11px] text-white/75 transition hover:border-[#D4AF6A]/60 hover:text-[#F5F2EB]"
+              className="shrink-0 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] text-white/75 transition hover:border-[#D4AF6A]/60 hover:text-white"
             >
-              {prompt}
+              {q}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Wispr Flow Pro Live Voice Receptor Footer */}
-      <div className="border-t border-white/10 bg-[#06080C] p-3">
-        <div className="mb-1.5 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onOpenWisprStudio}
-            className="flex items-center gap-1.5 font-mono text-[10px] text-[#2EE59D] hover:underline"
-          >
-            <Zap className="h-3 w-3" />
-            {isWisprBurstDetected
-              ? "WISPR FLOW PRO BURST LOCKED"
-              : "WISPR FLOW PRO LIVE RECEPTOR"}
-          </button>
-          <span className="truncate font-mono text-[10px] text-white/45 max-w-[55%]">
-            {statusHint}
-          </span>
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!receptorText.trim()) return;
-            if (!isCallLive) onStartCall();
-            dispatchReceptorTurn(receptorText, isWisprBurstDetected);
-          }}
-          className="flex items-center gap-2"
+      {/* Clean Message / Voice Input Bar */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const clean = messageInput.trim();
+          if (!clean) return;
+          if (!isCallLive) {
+            playCallChime(true);
+            onStartCall();
+          }
+          setMessageInput("");
+          lastLenRef.current = 0;
+          onSubmitVoiceTurn(clean, "wispr-desktop");
+        }}
+        className="flex items-center gap-2 border-t border-white/10 bg-[#06080C] p-3"
+      >
+        <input
+          ref={inputRef}
+          type="text"
+          value={messageInput}
+          onChange={handleInputChange}
+          placeholder={`Ask ${
+            estate.conciergePersona.name.split(" ")[0]
+          } about rooms, finishes, pricing, or viewings...`}
+          className="h-10 min-w-0 flex-1 rounded-xl border border-white/12 bg-[#0C1018] px-3.5 text-xs text-[#F5F2EB] placeholder:text-white/35 focus:border-[#D4AF6A] focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={!messageInput.trim() || isProcessingTurn}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D4AF6A] text-[#07090E] transition hover:bg-[#e5c485] disabled:opacity-35"
         >
-          <button
-            type="button"
-            onClick={() => void toggleDirectMicCapture()}
-            title="Capture 16kHz WAV for Wispr API or Browser Voice"
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition ${
-              isRecordingWav || isBrowserMicListening
-                ? "border-[#2EE59D] bg-[#2EE59D] text-[#05080D] shadow-[0_0_20px_rgba(46,229,157,0.5)] animate-pulse"
-                : "border-white/15 bg-white/[0.05] text-white/80 hover:border-[#2EE59D]/60 hover:text-[#2EE59D]"
-            }`}
-          >
-            {isRecordingWav || isBrowserMicListening ? (
-              <MicOff className="h-4 w-4" />
-            ) : (
-              <Mic className="h-4 w-4" />
-            )}
-          </button>
-
-          <input
-            ref={receptorInputRef}
-            type="text"
-            value={receptorText}
-            onChange={handleReceptorChange}
-            placeholder={
-              isCallLive
-                ? "Hold Fn & speak via Wispr Flow Pro (auto-sends)..."
-                : "Hold Fn with Wispr Flow Pro or type to ask..."
-            }
-            className={`h-10 min-w-0 flex-1 rounded-xl border bg-[#0B0F17] px-3.5 text-xs text-[#F5F2EB] placeholder:text-white/35 focus:outline-none transition ${
-              isWisprBurstDetected
-                ? "border-[#2EE59D] shadow-[0_0_18px_rgba(46,229,157,0.25)]"
-                : "border-white/12 focus:border-[#D4AF6A]"
-            }`}
-          />
-
-          <button
-            type="submit"
-            disabled={!receptorText.trim() || isProcessingTurn}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D4AF6A] text-[#07090E] transition hover:bg-[#e5c485] disabled:opacity-40"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
-      </div>
+          <Send className="h-4 w-4" />
+        </button>
+      </form>
     </div>
   );
 }
